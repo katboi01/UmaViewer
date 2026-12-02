@@ -10,7 +10,7 @@ using System.Linq;
 using UnityEngine;
 using static SerializableBone;
 
-public class UmaContainerCharacter : UmaContainer
+public partial class UmaContainerCharacter : UmaContainer
 {
     public CharaEntry CharaEntry;
     public DataRow CharaData;
@@ -34,7 +34,7 @@ public class UmaContainerCharacter : UmaContainer
     public GameObject UpBodyBone;
     public Vector3 UpBodyPosition;
     public Quaternion UpBodyRotation;
-    public Dictionary<Transform, (Vector3 pos, Quaternion rot)> InitBoneTransform;
+    public Dictionary<Transform, (Vector3 localPosition, Quaternion localRotation, Vector3 localScale)> InitBoneTransform;
 
     [Header("Face")]
     public FaceDrivenKeyTarget FaceDrivenKeyTarget;
@@ -175,6 +175,9 @@ public class UmaContainerCharacter : UmaContainer
         UpBodyPosition = UpBodyBone.transform.localPosition;
         UpBodyRotation = UpBodyBone.transform.localRotation;
 
+        // 此时已完成模型合并和身高缩放，且预览动画尚未加载，适合作为稳定的导出参考姿势。
+        CaptureInitialBodyPose();
+
         //Models must be merged before handling extra morphs
         if (FaceDrivenKeyTarget && smile)
             FaceDrivenKeyTarget.ChangeMorphWeight(FaceDrivenKeyTarget.MouthMorphs[3], 1);
@@ -303,11 +306,6 @@ public class UmaContainerCharacter : UmaContainer
             }
         }
 
-        InitBoneTransform = new Dictionary<Transform, (Vector3 pos, Quaternion rot)>();
-        foreach (var bone in bodySkinnedMeshRenderer.bones)
-        {
-            InitBoneTransform[bone] = (bone.position, bone.rotation);
-        }
     }
 
     public void MergeHairModel()
@@ -445,7 +443,13 @@ public class UmaContainerCharacter : UmaContainer
 
         if (PhysicsContainer == null)
         {
-            Debug.LogWarning("[UmaContainerCharacter] PhysicsContainer is null.");
+            const string message = "[UmaContainerCharacter] PhysicsContainer is null.";
+            Debug.LogError(message);
+            // 物理容器缺失时仍允许角色继续显示，但必须让用户知道 CySpring 已回退。
+            UmaViewerUI.Instance?.ShowMessage(
+                "CySpring physics container not found. Physics fallback is being used.",
+                UIMessageType.Error
+            );
             return;
         }
 
@@ -455,7 +459,13 @@ public class UmaContainerCharacter : UmaContainer
 
         if (cySpringDataContainers == null || cySpringDataContainers.Count == 0)
         {
-            Debug.LogWarning("[UmaContainerCharacter] No CySpringDataContainer found.");
+            const string message = "[UmaContainerCharacter] No CySpringDataContainer found.";
+            Debug.LogError(message);
+            // 数据组件消失属于可回退错误，不能只写入 Unity Console。
+            UmaViewerUI.Instance?.ShowMessage(
+                "CySpring data not found. Physics fallback is being used.",
+                UIMessageType.Error
+            );
             return;
         }
 
@@ -492,7 +502,12 @@ public class UmaContainerCharacter : UmaContainer
 
         if (_cySpringController == null)
         {
-            Debug.LogError("[UmaContainerCharacter] Failed to create CySpringController.");
+            const string message = "[UmaContainerCharacter] Failed to create CySpringController.";
+            Debug.LogError(message);
+            UmaViewerUI.Instance?.ShowMessage(
+                "CySpring controller could not be created. Physics fallback is being used.",
+                UIMessageType.Error
+            );
             _cySpringLoaded = false;
             return;
         }
@@ -2524,15 +2539,44 @@ public class UmaContainerCharacter : UmaContainer
         return true;
     }
 
+    private void CaptureInitialBodyPose()
+    {
+        InitBoneTransform =
+            new Dictionary<Transform, (Vector3 localPosition, Quaternion localRotation, Vector3 localScale)>();
+
+        // 覆盖所有可能被 Animator 驱动的模型节点，避免特殊动作残留在控制节点或辅助骨骼中。
+        foreach (Transform modelTransform in GetComponentsInChildren<Transform>(true))
+        {
+            if (modelTransform == transform)
+            {
+                continue;
+            }
+
+            InitBoneTransform[modelTransform] = (
+                modelTransform.localPosition,
+                modelTransform.localRotation,
+                modelTransform.localScale);
+        }
+    }
+
     public void ResetBodyPose()
     {
         if (InitBoneTransform == null)
         {
             return;
         }
+
+        // 使用本地变换恢复，避免父节点缩放或旋转使子骨骼的世界坐标发生二次偏移。
         foreach (var pair in InitBoneTransform)
         {
-            pair.Key.SetPositionAndRotation(pair.Value.pos, pair.Value.rot);
+            if (pair.Key == null)
+            {
+                continue;
+            }
+
+            pair.Key.localPosition = pair.Value.localPosition;
+            pair.Key.localRotation = pair.Value.localRotation;
+            pair.Key.localScale = pair.Value.localScale;
         }
     }
 
