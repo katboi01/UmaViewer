@@ -63,7 +63,7 @@ D:\KOMOE Game\komoemumamusume\komoemumamusume Game
          ├── 2B\...
          └── ...\...
      ```
-3. Download the most recent UmaViewer.zip file from the [Releases](https://github.com/zuoy865-stack/UmaViewer/releases) tab.
+3. Download the most recent UmaViewer.zip file from the [Releases](../../releases) tab.
 4. Extract the archive anywhere; it can be extracted over a previous version.
 5. Run `UmaViewer.exe`.
 6. UmaViewer will try to automatically detect the game data folder.

@@ -85,7 +85,7 @@ D:\KOMOE Game\komoemumamusume\komoemumamusume Game
          ...
      ```
 
-3. 在 [Releases](https://github.com/zuoy865-stack/UmaViewer/releases) 页面下载最新的 `UmaViewer.zip`。
+3. 在 [Releases](../../releases) 页面下载最新的 `UmaViewer.zip`。
 
 4. 将压缩包解压到任意位置，也可以直接覆盖旧版本。
 
