@@ -169,7 +169,7 @@ public class UmaAssetManager : MonoBehaviour
         // 资源预载完毕：不要在此刻直接隐藏关闭 LoadingProgressPanel（避免退出重进时瞬间关闭导致主线程同步实例化模型卡死假象），
         // 而是展示 "Loading Characters & Stage..."，直到 LoadLiveUma 与场景加载全部就绪即将开播时才隐藏
         int total = Mathf.Max(1, loadItems.Count);
-        OnLoadProgressChange?.Invoke(total, total, "Loading Characters & Stage...");
+        OnLoadProgressChange?.Invoke(-1, -1, "");
         LoadCoroutine = null;
         onDone?.Invoke();
     }

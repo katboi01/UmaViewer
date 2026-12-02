@@ -2,18 +2,6 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-⚠️ 如果你看到 **“Failed to load il2cpp”**、DLL 加载失败，或者程序无法在 Windows 上启动，可能是被 **Windows Smart App Control（智能应用控制）** 阻止了。
-
-如果启动失败，请关闭 Smart App Control：
-
-`Windows Security → App & browser control → Smart App Control settings → Off`
-
-也就是：
-
-`Windows 安全中心 → 应用和浏览器控制 → 智能应用控制设置 → 关闭`
-
-这个问题通常是因为 Windows 阻止了未签名的程序。将程序移动到本地文件夹，或者关闭 Smart App Control 后，程序通常就可以正常启动。
-
 Uma Viewer 是一个 Unity 应用程序，可以方便地查看《赛马娘 Pretty Derby》的游戏资源。
 
 | 版本 | 支持情况 |

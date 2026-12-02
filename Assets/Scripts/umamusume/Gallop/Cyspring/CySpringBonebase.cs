@@ -540,15 +540,32 @@ namespace Gallop
             Quaternion baseRotation = native.ParentRotation * native.InitLocalRotation;
             Quaternion relative = finalRotation * Quaternion.Inverse(baseRotation);
 
-            Vector3 euler = CySpringNative.RoundAngle(relative.eulerAngles);
+            Vector3 euler = RoundAngle(relative.eulerAngles);
 
             euler.x = Mathf.Clamp(euler.x, -native.LimitRotationMin.x, native.LimitRotationMax.x);
             euler.y = Mathf.Clamp(euler.y, -native.LimitRotationMin.y, native.LimitRotationMax.y);
             euler.z = Mathf.Clamp(euler.z, -native.LimitRotationMin.z, native.LimitRotationMax.z);
 
-            euler = CySpringNative.RoundAngle(euler);
+            euler = RoundAngle(euler);
             Quaternion limitedLocal = Quaternion.Euler(euler);
             return native.ParentRotation * (native.InitLocalRotation * limitedLocal);
+        }
+
+        /// <summary>Wraps each angle into [-180, 180] degrees.</summary>
+        private static Vector3 RoundAngle(Vector3 angle)
+        {
+            return new Vector3(RoundAngle(angle.x), RoundAngle(angle.y), RoundAngle(angle.z));
+        }
+
+        private static float RoundAngle(float angle)
+        {
+            while (angle > 180.0f)
+                angle -= 360.0f;
+
+            while (angle < -180.0f)
+                angle += 360.0f;
+
+            return angle;
         }
 
         public virtual void ResetNativeCloth(ref Matrix4x4 matrix)

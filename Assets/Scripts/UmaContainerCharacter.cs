@@ -246,6 +246,10 @@ public partial class UmaContainerCharacter : UmaContainer
 
         emptyBones.ForEach(a => { if (a) Destroy(a.gameObject); });
 
+        // Physics may already be bound. Spring chains that hung off the merged prefab's own bones
+        // (destroyed above) must re-read their new parent, or they stop following the model.
+        _cySpringController?.RebindParents();
+
         //MergeAvatar
         UmaAnimator = gameObject.AddComponent<Animator>();
         UmaAnimator.avatar = AvatarBuilder.BuildGenericAvatar(gameObject, gameObject.name);
@@ -331,6 +335,10 @@ public partial class UmaContainerCharacter : UmaContainer
         Hair.gameObject.SetActive(false);
 
         emptyBones.ForEach(a => { if (a) Destroy(a.gameObject); });
+
+        // Physics may already be bound. Spring chains that hung off the merged prefab's own bones
+        // (destroyed above) must re-read their new parent, or they stop following the model.
+        _cySpringController?.RebindParents();
     }
 
     public void SetHeight(int scale = 0)
@@ -530,14 +538,6 @@ public partial class UmaContainerCharacter : UmaContainer
         _cySpringLoaded = true;
 
         LinkSkirtControllerToCySpring();
-
-        Debug.Log(
-            "[UmaContainerCharacter] CySpring loaded. " +
-            $"head={(slots.head ? slots.head.name : "null")}, " +
-            $"body={(slots.body ? slots.body.name : "null")}, " +
-            $"bust={(slots.bust ? slots.bust.name : "null")}, " +
-            $"tail={(slots.tail ? slots.tail.name : "null")}"
-        );
     }
 
     private Dictionary<string, Transform> BuildCySpringTransformCache(Transform root, out HashSet<string> duplicateBoneNames)
@@ -616,10 +616,6 @@ public partial class UmaContainerCharacter : UmaContainer
 
         if (_cySpringController != null)
             LinkSkirtControllerToCySpring();
-
-        Debug.Log(
-            $"[UmaContainerCharacter] SkirtController loaded param={skirtParam.name}, " +
-            $"charaId={_skirtController.CharaId}, body={bodyEntry.Name}");
     }
 
     private SkirtParamDataAsset LoadBestSkirtParamAsset(UmaDatabaseEntry bodyEntry)
@@ -659,10 +655,6 @@ public partial class UmaContainerCharacter : UmaContainer
                 bestScore = score;
                 bestHasCharaOverride = hasCharaOverride;
             }
-
-            Debug.Log(
-                $"[UmaContainerCharacter] Skirt candidate {asset.name}: " +
-                $"score={score}, charaOverride={hasCharaOverride}, entry={entry.Name}");
         }
 
         return best;
@@ -842,6 +834,17 @@ public partial class UmaContainerCharacter : UmaContainer
         if (container == null)
             return 1;
 
+        // Sort by the loaded cloth prefab's name first. Head physics files are named
+        // "pfb_chr..._cloth00" and contain no head/hair keyword, so the keyword guess below
+        // used to put them in the body slot, where they were dropped as an extra body.
+        string assetName = GetPhysicsAssetName(container.transform).ToLowerInvariant();
+        if (assetName.StartsWith("pfb_chr"))
+            return 0;
+        if (assetName.StartsWith("pfb_tail"))
+            return 3;
+        if (assetName.StartsWith("pfb_bdy"))
+            return assetName.Contains("_bust") ? 2 : 1;
+
         string path = GetTransformPath(container.transform).ToLowerInvariant();
 
         if (path.Contains("tail"))
@@ -911,6 +914,19 @@ public partial class UmaContainerCharacter : UmaContainer
             return 1;
 
         return -1;
+    }
+
+    /// <summary> Name of the prefab instance directly under PhysicsContainer that holds this transform. </summary>
+    private string GetPhysicsAssetName(Transform t)
+    {
+        if (t == null)
+            return string.Empty;
+
+        Transform physicsRoot = PhysicsContainer != null ? PhysicsContainer.transform : null;
+        while (t.parent != null && t.parent != physicsRoot)
+            t = t.parent;
+
+        return t.parent == physicsRoot && physicsRoot != null ? t.name : string.Empty;
     }
 
     private string GetTransformPath(Transform t)
@@ -2407,22 +2423,49 @@ public partial class UmaContainerCharacter : UmaContainer
     {
         var boneList = new List<SerializableBone>();
 
-        GatherSerializableBonesRecursive(Position, boneList, 0);
+        GatherSerializableBonesRecursive(Position, boneList, 0, GetCySpringBoneNames(), false);
 
         return boneList;
     }
 
-    private void GatherSerializableBonesRecursive(Transform current, List<SerializableBone> bones, int depth)
+    /// <summary> Names of all bones listed in this character's CySpring data (chain roots and their children). </summary>
+    private HashSet<string> GetCySpringBoneNames()
     {
+        var names = new HashSet<string>();
+        var containers = cySpringDataContainers;
+        if ((containers == null || containers.Count == 0) && PhysicsContainer != null)
+            containers = new List<CySpringDataContainer>(PhysicsContainer.GetComponentsInChildren<CySpringDataContainer>(true));
+        if (containers == null) return names;
+
+        foreach (var container in containers)
+        {
+            if (container == null || container.springParam == null) continue;
+            foreach (var element in container.springParam)
+            {
+                if (element == null) continue;
+                if (!string.IsNullOrEmpty(element._boneName)) names.Add(element._boneName);
+                if (element._childElements == null) continue;
+                foreach (var child in element._childElements)
+                {
+                    if (child != null && !string.IsNullOrEmpty(child._boneName)) names.Add(child._boneName);
+                }
+            }
+        }
+        return names;
+    }
+
+    private void GatherSerializableBonesRecursive(Transform current, List<SerializableBone> bones, int depth, HashSet<string> springBoneNames, bool parentIsDynamic)
+    {
+        // A bone is physics-driven if CySpring lists it, or if it sits under a bone that is.
+        bool isDynamic = parentIsDynamic || springBoneNames.Contains(current.name);
+
         for (int i = 0; i < current.childCount; i++)
         {
-            GatherSerializableBonesRecursive(current.GetChild(i), bones, depth + 1);
+            GatherSerializableBonesRecursive(current.GetChild(i), bones, depth + 1, springBoneNames, isDynamic);
         }
 
-        //this can be optimized by keeping track if the bone is dynamic
-        //and generating a list of tags beforehand
-        //otherwise getComponentInParent() is called for every bone
         var bone = new SerializableBone(current, true);
+        if (isDynamic) bone.Tags.Add(BoneTags.Dynamic);
 
         if (depth == 0)
         {

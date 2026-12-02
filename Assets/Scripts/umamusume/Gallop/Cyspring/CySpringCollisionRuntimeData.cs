@@ -18,6 +18,8 @@ namespace Gallop
     ///   +0x38 float Radius
     ///   +0x3C float Distance
     ///   +0x40 int ParentWorkIndex
+    ///   +0x44 bool IsEnable
+    ///   +0x48 bool IsCharaCollision
     /// </summary>
     public class CySpringCollisionRuntimeData
     {
@@ -43,7 +45,9 @@ namespace Gallop
 
         public bool IsInner { get; set; }
 
-        
+        public bool IsEnable { get; set; }
+
+        public bool IsCharaCollision { get; set; }
 
         public Vector3 Offset
         {
@@ -118,6 +122,8 @@ namespace Gallop
             nativeCollision.Radius = _radius;
             nativeCollision.Type = (int)CollisionType;
             nativeCollision.IsInnerBool = IsInner;
+            nativeCollision.IsEnableBool = IsEnable;
+            nativeCollision.IsCharaCollisionBool = IsCharaCollision;
         }
 
         public void UpdateNativeCollision(
@@ -373,6 +379,8 @@ namespace Gallop
             IsWorld = false;
             CollisionType = CySpringCollisionData.CollisionType.Sphere;
             IsInner = false;
+            IsEnable = true;
+            IsCharaCollision = false;
             FilterSpringNode = false;
             FilterSpringNodeExclusive = false;
             FilterSpringHashSet = null;
