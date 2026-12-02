@@ -214,7 +214,19 @@ public class UmaViewerUI : MonoBehaviour
     {
         yield return 0;
         CameraSettings.ChangeAntiAliasing(Config.Instance.AntiAliasing);
-        GraphicsSettings.renderPipelineAsset = Config.Instance.Region == Region.Global ? null : UmaViewerMain.Instance.DefaultRenderPipeline;
+
+        var cameraHelperMaterial = CameraOrbit.instance.CameraTargetHelper.GetComponent<Renderer>().sharedMaterial;
+        if (Config.Instance.Region == Region.Global)
+        {
+            GraphicsSettings.renderPipelineAsset = null;
+            cameraHelperMaterial.shader = Shader.Find("Standard");
+        }
+        else
+        {
+            GraphicsSettings.renderPipelineAsset = UmaViewerMain.Instance.DefaultRenderPipeline;
+            cameraHelperMaterial.shader = Shader.Find("Universal Render Pipeline/Lit");
+
+        }
     }
 
     public void HighlightChildImage(Transform mainObject, UmaUIContainer child)

@@ -42098,7 +42098,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 0, y: -1, z: -2.4000015}
-  m_LocalScale: {x: 0.3, y: 0.3, z: 0.3}
+  m_LocalScale: {x: 0.15, y: 0.15, z: 0.15}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 8918259399633999301}
@@ -55752,8 +55752,6 @@ MonoBehaviour:
   TransMaterialCharas: {fileID: 2100000, guid: 822a9b0732637f04b88e39818d097a19, type: 2}
   CurrentUMAContainer: {fileID: 0}
   CurrentOtherContainer: {fileID: 0}
-  CurrentAudioSources: []
-  CurrentLiveSoundAWBIndex: -1
   OverrideController: {fileID: 22100000, guid: 130057757529b0f40a4fdc08bf0861ef, type: 2}
   FaceOverrideController: {fileID: 22100000, guid: 21f82840716293147bcb9f4bfb58cc99,
     type: 2}
@@ -55761,8 +55759,6 @@ MonoBehaviour:
     type: 2}
   AnimationCameraAnimator: {fileID: 1468470379}
   AnimationCamera: {fileID: 790387849}
-  LiveControllerPrefab: {fileID: 7905873867216034822, guid: e634748940738834f892d1b95619dec9,
-    type: 3}
   NormalHideMode: 0
   DumpNormalRenderersOnce: 0
   NormalClothKeywords:
@@ -55782,6 +55778,10 @@ MonoBehaviour:
   - head
   - eye
   - hair
+  LiveControllerPrefab: {fileID: 7905873867216034822, guid: e634748940738834f892d1b95619dec9,
+    type: 3}
+  CurrentLiveSoundAWBIndex: -1
+  CurrentAudioSources: []
 --- !u!1 &1565403275
 GameObject:
   m_ObjectHideFlags: 0
