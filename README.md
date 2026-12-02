@@ -9,8 +9,7 @@ Unity application that makes it easy to view assets from Uma Musume: Pretty Derb
 | JP (DMM)   | ✅        |
 | JP (Steam) | ✅        |
 | KR         | ✅        |
-| TW (Taiwan)| ✅        |
-| Global     | ？        |
+| Global     | ✅        |
 
 ------------
 
@@ -22,27 +21,12 @@ Currently only the default work mode is supported - you need to download assets 
 
 ------------
 
-## 🇹🇼 TW/Taiwan users
-
-UmaViewer uses **Japan (JP)** as the default region. To use the Taiwan server, open **Settings → Other** and change **Region** to **Taiwan**.
-
-The Taiwan version's game data location depends on where you installed the game. For example, one installation may be located at:
-
-```text
-D:\KOMOE Game\komoemumamusume\komoemumamusume Game
-```
-
-**This is only an example path.** Your game might be installed on a different drive or in a different directory. Use **Settings → Other → Change DataPath** to select the folder containing your own Taiwan game data. Check that the selected folder contains the required `meta`, `master`, and `dat` entries as described below.
-
-------------
-
 ### Requirements/Installation
 
 1. Install the version of **Uma Musume: Pretty Derby** for your region (for JP: [official DMM site](https://dmg.umamusume.jp/)) and download the full game data before using the viewer.
 2. Depending on your version and update status, the game stores its data in **different locations**
    - **DMM/Steam Older installations:** `C:\Users\*your_username*\AppData\LocalLow\Cygames\umamusume(?)\`
    - **DMM/Steam Fresh installations:** `...\*Umamusume installation directory*\Umamusume_Data\Persistent(?)\`
-   - **TW (Taiwan) installations:** The location depends on the installation directory chosen in the game's launcher. See the TW/Taiwan section above.
    - In any case, confirm your file listing in the target folder looks like this:
 
      ```text
