@@ -12,7 +12,7 @@ PlayerSettings:
   targetDevice: 2
   useOnDemandResources: 0
   accelerometerFrequency: 60
-  companyName: "\u8C03\u97F3\u7CD5\u624B"
+  companyName: Katworks
   productName: UmaViewer
   defaultCursor: {fileID: 2800000, guid: 533f56f1c61acf543bf019a728aadcd4, type: 3}
   cursorHotspot: {x: 40, y: 4}
@@ -143,7 +143,7 @@ PlayerSettings:
   loadStoreDebugModeEnabled: 0
   visionOSBundleVersion: 1.0
   tvOSBundleVersion: 1.0
-  bundleVersion: 2.1.34
+  bundleVersion: 2.1.35
   preloadedAssets: []
   metroInputSource: 0
   wsaTransparentSwapchain: 0
