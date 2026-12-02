@@ -1,31 +1,86 @@
-name: Build and release Windows IL2CPP
+name: Release Windows build
+
+# Builds the Windows x64 (IL2CPP) player with GameCI and publishes UmaViewer-<bundleVersion>.zip
+# as a GitHub release, but only when the project version (Player Settings > Version,
+# i.e. bundleVersion in ProjectSettings.asset) has no release tag yet.
+# A manual run applies the same check, so use it to retry a failed release.
+#
+# One-time setup, repository secrets (Settings > Secrets and variables > Actions):
+#   UNITY_LICENSE  - contents of your Unity_lic.ulf (Personal license)
+#   UNITY_SERIAL   - serial key, instead of UNITY_LICENSE (Pro license)
+#   UNITY_EMAIL    - Unity account email
+#   UNITY_PASSWORD - Unity account password
 
 on:
   push:
-    branches:
-      - master
-    tags:
-      - "v*"
+    branches: [master]
+    paths:
+      - ProjectSettings/ProjectSettings.asset
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "Optional release tag, for example v1.0.0 (leave empty for build only)"
-        required: false
-        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: unity-windows-il2cpp-${{ github.ref }}
-  cancel-in-progress: true
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  check:
+    name: Check version
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      productName: ${{ steps.version.outputs.productName }}
+      bundleVersion: ${{ steps.version.outputs.bundleVersion }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Read project version
+        id: version
+        run: |
+          read_setting() {
+            grep -m1 -E "^\s*$1:" ProjectSettings/ProjectSettings.asset | sed -E "s/^\s*$1:\s*//" | tr -d '\r[:space:]'
+          }
+          productName=$(read_setting productName)
+          bundleVersion=$(read_setting bundleVersion)
+          if [ -z "$productName" ] || [ -z "$bundleVersion" ]; then
+            echo "::error::Could not read productName and bundleVersion from ProjectSettings.asset"
+            exit 1
+          fi
+          echo "productName=$productName" >> "$GITHUB_OUTPUT"
+          echo "bundleVersion=$bundleVersion" >> "$GITHUB_OUTPUT"
+          echo "Project version: $productName $bundleVersion"
+
+      # Older releases were tagged both with and without the "v" prefix.
+      - name: Check whether this version was already released
+        id: check
+        env:
+          BUNDLE_VERSION: ${{ steps.version.outputs.bundleVersion }}
+        run: |
+          for tag in "v$BUNDLE_VERSION" "$BUNDLE_VERSION"; do
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "Tag $tag already exists - version unchanged, skipping release."
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "New version $BUNDLE_VERSION - releasing."
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
   build:
     name: Windows x64 IL2CPP
-    # unity-builder@v4 uses a Docker-based Unity image, so it must run on Linux.
-    runs-on: ubuntu-24.04
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    # IL2CPP Windows players can only be built on Windows (GameCI has no Linux image for it).
+    runs-on: windows-2022
     timeout-minutes: 120
+    env:
+      PRODUCT_NAME: ${{ needs.check.outputs.productName }}
+      BUNDLE_VERSION: ${{ needs.check.outputs.bundleVersion }}
 
     steps:
       - name: Verify Unity license secrets
@@ -43,14 +98,13 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:UNITY_EMAIL)) { $missing += "UNITY_EMAIL" }
           if ([string]::IsNullOrWhiteSpace($env:UNITY_PASSWORD)) { $missing += "UNITY_PASSWORD" }
           if ($missing.Count -gt 0) {
-            Write-Error "Missing repository secrets: $($missing -join ', '). See .github/UNITY_LICENSE_SETUP.md."
+            Write-Error "Missing repository secrets: $($missing -join ', '). See the top of .github/workflows/build.yml."
             exit 1
           }
 
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           lfs: true
 
       - name: Cache Unity Library
@@ -61,7 +115,7 @@ jobs:
           restore-keys: |
             Library-${{ runner.os }}-StandaloneWindows64-
 
-      - name: Build Windows player with IL2CPP
+      - name: Build Windows player
         uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -69,38 +123,41 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
-          projectPath: .
-          unityVersion: 2022.3.62f3
           targetPlatform: StandaloneWindows64
-          buildName: UmaViewer
+          buildName: ${{ env.PRODUCT_NAME }}
           buildsPath: build
+          # Keep bundleVersion as committed; GameCI would otherwise derive one from git tags.
+          versioning: None
 
       - name: Package Windows build
+        id: package
         shell: pwsh
-        run: >-
-          Compress-Archive
-          -Path "build/StandaloneWindows64/*"
-          -DestinationPath "UmaViewer-Windows-x64.zip"
-          -CompressionLevel Optimal
+        run: |
+          $package = "$env:PRODUCT_NAME-$env:BUNDLE_VERSION.zip"
+          # Unity's debug symbol folders are not meant to be shipped.
+          Get-ChildItem "build/StandaloneWindows64" -Directory |
+            Where-Object { $_.Name -like "*DoNotShip" -or $_.Name -like "*ButDontShipItWithYourGame" } |
+            Remove-Item -Recurse -Force
+          Compress-Archive -Path "build/StandaloneWindows64/*" -DestinationPath $package -CompressionLevel Optimal
+          "package=$package" >> $env:GITHUB_OUTPUT
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: UmaViewer-Windows-x64
-          path: UmaViewer-Windows-x64.zip
+          name: ${{ env.PRODUCT_NAME }}-${{ env.BUNDLE_VERSION }}
+          path: ${{ steps.package.outputs.package }}
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+      - name: Create GitHub release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          RELEASE_TAG: v${{ needs.check.outputs.bundleVersion }}
+          PACKAGE: ${{ steps.package.outputs.package }}
         run: |
-          gh release create $env:RELEASE_TAG `
-            "UmaViewer-Windows-x64.zip#UmaViewer Windows x64 (IL2CPP)" `
+          gh release create $env:RELEASE_TAG $env:PACKAGE `
             --target $env:GITHUB_SHA `
-            --title "UmaViewer $env:RELEASE_TAG" `
+            --title "$env:PRODUCT_NAME $env:RELEASE_TAG" `
             --generate-notes
