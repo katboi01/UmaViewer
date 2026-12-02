@@ -1691,6 +1691,23 @@ namespace Gallop
             // In the direct bridge path the containers are user-owned scene/prefab components, so do not destroy them.
         }
 
+        /// <summary>
+        /// Re-reads every spring chain's parent bone and rebuilds the parent table, then resets.
+        /// Call after reparenting spring bones (UmaViewer's head/body merge), otherwise chains keep
+        /// reading the old parent, which may be destroyed, and stop following the model.
+        /// </summary>
+        public void RebindParents()
+        {
+            if (_springArray == null || !_initialized)
+                return;
+
+            for (int i = 0; i < _springArray.Length; i++)
+                _springArray[i]?.RefreshRootParents();
+
+            SetupSpringParentWork();
+            Reset();
+        }
+
         private void SetupSpringParentWork()
         {
             _validRootBoneParentWork = false;

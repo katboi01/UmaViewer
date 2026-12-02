@@ -10,7 +10,7 @@ using System.Linq;
 using UnityEngine;
 using static SerializableBone;
 
-public class UmaContainerCharacter : UmaContainer
+public partial class UmaContainerCharacter : UmaContainer
 {
     public CharaEntry CharaEntry;
     public DataRow CharaData;
@@ -34,7 +34,7 @@ public class UmaContainerCharacter : UmaContainer
     public GameObject UpBodyBone;
     public Vector3 UpBodyPosition;
     public Quaternion UpBodyRotation;
-    public Dictionary<Transform, (Vector3 pos, Quaternion rot)> InitBoneTransform;
+    public Dictionary<Transform, (Vector3 localPosition, Quaternion localRotation, Vector3 localScale)> InitBoneTransform;
 
     [Header("Face")]
     public FaceDrivenKeyTarget FaceDrivenKeyTarget;
@@ -175,6 +175,9 @@ public class UmaContainerCharacter : UmaContainer
         UpBodyPosition = UpBodyBone.transform.localPosition;
         UpBodyRotation = UpBodyBone.transform.localRotation;
 
+        // 此时已完成模型合并和身高缩放，且预览动画尚未加载，适合作为稳定的导出参考姿势。
+        CaptureInitialBodyPose();
+
         //Models must be merged before handling extra morphs
         if (FaceDrivenKeyTarget && smile)
             FaceDrivenKeyTarget.ChangeMorphWeight(FaceDrivenKeyTarget.MouthMorphs[3], 1);
@@ -243,6 +246,10 @@ public class UmaContainerCharacter : UmaContainer
 
         emptyBones.ForEach(a => { if (a) Destroy(a.gameObject); });
 
+        // Physics may already be bound. Spring chains that hung off the merged prefab's own bones
+        // (destroyed above) must re-read their new parent, or they stop following the model.
+        _cySpringController?.RebindParents();
+
         //MergeAvatar
         UmaAnimator = gameObject.AddComponent<Animator>();
         UmaAnimator.avatar = AvatarBuilder.BuildGenericAvatar(gameObject, gameObject.name);
@@ -303,11 +310,6 @@ public class UmaContainerCharacter : UmaContainer
             }
         }
 
-        InitBoneTransform = new Dictionary<Transform, (Vector3 pos, Quaternion rot)>();
-        foreach (var bone in bodySkinnedMeshRenderer.bones)
-        {
-            InitBoneTransform[bone] = (bone.position, bone.rotation);
-        }
     }
 
     public void MergeHairModel()
@@ -333,6 +335,10 @@ public class UmaContainerCharacter : UmaContainer
         Hair.gameObject.SetActive(false);
 
         emptyBones.ForEach(a => { if (a) Destroy(a.gameObject); });
+
+        // Physics may already be bound. Spring chains that hung off the merged prefab's own bones
+        // (destroyed above) must re-read their new parent, or they stop following the model.
+        _cySpringController?.RebindParents();
     }
 
     public void SetHeight(int scale = 0)
@@ -445,7 +451,13 @@ public class UmaContainerCharacter : UmaContainer
 
         if (PhysicsContainer == null)
         {
-            Debug.LogWarning("[UmaContainerCharacter] PhysicsContainer is null.");
+            const string message = "[UmaContainerCharacter] PhysicsContainer is null.";
+            Debug.LogError(message);
+            // 物理容器缺失时仍允许角色继续显示，但必须让用户知道 CySpring 已回退。
+            UmaViewerUI.Instance?.ShowMessage(
+                "CySpring physics container not found. Physics fallback is being used.",
+                UIMessageType.Error
+            );
             return;
         }
 
@@ -455,7 +467,13 @@ public class UmaContainerCharacter : UmaContainer
 
         if (cySpringDataContainers == null || cySpringDataContainers.Count == 0)
         {
-            Debug.LogWarning("[UmaContainerCharacter] No CySpringDataContainer found.");
+            const string message = "[UmaContainerCharacter] No CySpringDataContainer found.";
+            Debug.LogError(message);
+            // 数据组件消失属于可回退错误，不能只写入 Unity Console。
+            UmaViewerUI.Instance?.ShowMessage(
+                "CySpring data not found. Physics fallback is being used.",
+                UIMessageType.Error
+            );
             return;
         }
 
@@ -492,7 +510,12 @@ public class UmaContainerCharacter : UmaContainer
 
         if (_cySpringController == null)
         {
-            Debug.LogError("[UmaContainerCharacter] Failed to create CySpringController.");
+            const string message = "[UmaContainerCharacter] Failed to create CySpringController.";
+            Debug.LogError(message);
+            UmaViewerUI.Instance?.ShowMessage(
+                "CySpring controller could not be created. Physics fallback is being used.",
+                UIMessageType.Error
+            );
             _cySpringLoaded = false;
             return;
         }
@@ -515,14 +538,6 @@ public class UmaContainerCharacter : UmaContainer
         _cySpringLoaded = true;
 
         LinkSkirtControllerToCySpring();
-
-        Debug.Log(
-            "[UmaContainerCharacter] CySpring loaded. " +
-            $"head={(slots.head ? slots.head.name : "null")}, " +
-            $"body={(slots.body ? slots.body.name : "null")}, " +
-            $"bust={(slots.bust ? slots.bust.name : "null")}, " +
-            $"tail={(slots.tail ? slots.tail.name : "null")}"
-        );
     }
 
     private Dictionary<string, Transform> BuildCySpringTransformCache(Transform root, out HashSet<string> duplicateBoneNames)
@@ -601,10 +616,6 @@ public class UmaContainerCharacter : UmaContainer
 
         if (_cySpringController != null)
             LinkSkirtControllerToCySpring();
-
-        Debug.Log(
-            $"[UmaContainerCharacter] SkirtController loaded param={skirtParam.name}, " +
-            $"charaId={_skirtController.CharaId}, body={bodyEntry.Name}");
     }
 
     private SkirtParamDataAsset LoadBestSkirtParamAsset(UmaDatabaseEntry bodyEntry)
@@ -644,10 +655,6 @@ public class UmaContainerCharacter : UmaContainer
                 bestScore = score;
                 bestHasCharaOverride = hasCharaOverride;
             }
-
-            Debug.Log(
-                $"[UmaContainerCharacter] Skirt candidate {asset.name}: " +
-                $"score={score}, charaOverride={hasCharaOverride}, entry={entry.Name}");
         }
 
         return best;
@@ -827,6 +834,17 @@ public class UmaContainerCharacter : UmaContainer
         if (container == null)
             return 1;
 
+        // Sort by the loaded cloth prefab's name first. Head physics files are named
+        // "pfb_chr..._cloth00" and contain no head/hair keyword, so the keyword guess below
+        // used to put them in the body slot, where they were dropped as an extra body.
+        string assetName = GetPhysicsAssetName(container.transform).ToLowerInvariant();
+        if (assetName.StartsWith("pfb_chr"))
+            return 0;
+        if (assetName.StartsWith("pfb_tail"))
+            return 3;
+        if (assetName.StartsWith("pfb_bdy"))
+            return assetName.Contains("_bust") ? 2 : 1;
+
         string path = GetTransformPath(container.transform).ToLowerInvariant();
 
         if (path.Contains("tail"))
@@ -896,6 +914,19 @@ public class UmaContainerCharacter : UmaContainer
             return 1;
 
         return -1;
+    }
+
+    /// <summary> Name of the prefab instance directly under PhysicsContainer that holds this transform. </summary>
+    private string GetPhysicsAssetName(Transform t)
+    {
+        if (t == null)
+            return string.Empty;
+
+        Transform physicsRoot = PhysicsContainer != null ? PhysicsContainer.transform : null;
+        while (t.parent != null && t.parent != physicsRoot)
+            t = t.parent;
+
+        return t.parent == physicsRoot && physicsRoot != null ? t.name : string.Empty;
     }
 
     private string GetTransformPath(Transform t)
@@ -2392,22 +2423,49 @@ public class UmaContainerCharacter : UmaContainer
     {
         var boneList = new List<SerializableBone>();
 
-        GatherSerializableBonesRecursive(Position, boneList, 0);
+        GatherSerializableBonesRecursive(Position, boneList, 0, GetCySpringBoneNames(), false);
 
         return boneList;
     }
 
-    private void GatherSerializableBonesRecursive(Transform current, List<SerializableBone> bones, int depth)
+    /// <summary> Names of all bones listed in this character's CySpring data (chain roots and their children). </summary>
+    private HashSet<string> GetCySpringBoneNames()
     {
+        var names = new HashSet<string>();
+        var containers = cySpringDataContainers;
+        if ((containers == null || containers.Count == 0) && PhysicsContainer != null)
+            containers = new List<CySpringDataContainer>(PhysicsContainer.GetComponentsInChildren<CySpringDataContainer>(true));
+        if (containers == null) return names;
+
+        foreach (var container in containers)
+        {
+            if (container == null || container.springParam == null) continue;
+            foreach (var element in container.springParam)
+            {
+                if (element == null) continue;
+                if (!string.IsNullOrEmpty(element._boneName)) names.Add(element._boneName);
+                if (element._childElements == null) continue;
+                foreach (var child in element._childElements)
+                {
+                    if (child != null && !string.IsNullOrEmpty(child._boneName)) names.Add(child._boneName);
+                }
+            }
+        }
+        return names;
+    }
+
+    private void GatherSerializableBonesRecursive(Transform current, List<SerializableBone> bones, int depth, HashSet<string> springBoneNames, bool parentIsDynamic)
+    {
+        // A bone is physics-driven if CySpring lists it, or if it sits under a bone that is.
+        bool isDynamic = parentIsDynamic || springBoneNames.Contains(current.name);
+
         for (int i = 0; i < current.childCount; i++)
         {
-            GatherSerializableBonesRecursive(current.GetChild(i), bones, depth + 1);
+            GatherSerializableBonesRecursive(current.GetChild(i), bones, depth + 1, springBoneNames, isDynamic);
         }
 
-        //this can be optimized by keeping track if the bone is dynamic
-        //and generating a list of tags beforehand
-        //otherwise getComponentInParent() is called for every bone
         var bone = new SerializableBone(current, true);
+        if (isDynamic) bone.Tags.Add(BoneTags.Dynamic);
 
         if (depth == 0)
         {
@@ -2524,15 +2582,44 @@ public class UmaContainerCharacter : UmaContainer
         return true;
     }
 
+    private void CaptureInitialBodyPose()
+    {
+        InitBoneTransform =
+            new Dictionary<Transform, (Vector3 localPosition, Quaternion localRotation, Vector3 localScale)>();
+
+        // 覆盖所有可能被 Animator 驱动的模型节点，避免特殊动作残留在控制节点或辅助骨骼中。
+        foreach (Transform modelTransform in GetComponentsInChildren<Transform>(true))
+        {
+            if (modelTransform == transform)
+            {
+                continue;
+            }
+
+            InitBoneTransform[modelTransform] = (
+                modelTransform.localPosition,
+                modelTransform.localRotation,
+                modelTransform.localScale);
+        }
+    }
+
     public void ResetBodyPose()
     {
         if (InitBoneTransform == null)
         {
             return;
         }
+
+        // 使用本地变换恢复，避免父节点缩放或旋转使子骨骼的世界坐标发生二次偏移。
         foreach (var pair in InitBoneTransform)
         {
-            pair.Key.SetPositionAndRotation(pair.Value.pos, pair.Value.rot);
+            if (pair.Key == null)
+            {
+                continue;
+            }
+
+            pair.Key.localPosition = pair.Value.localPosition;
+            pair.Key.localRotation = pair.Value.localRotation;
+            pair.Key.localScale = pair.Value.localScale;
         }
     }
 

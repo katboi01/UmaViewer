@@ -5,12 +5,12 @@ using UnityEngine;
 
 namespace Gallop
 {
-/// 此类负责管理官方的高层执行顺序：
-/// Bind/Create -> SetNativeCollision -> SetNativeCloth -> ResetNativeCloth -> SetConnectedBone
-/// GatherSpring -> UpdateSpring/UpdateSpringHasWind -> PostSpring
-///
-/// 每根骨骼对应的原生缓冲区布局由CySpringRootBone/CySpringBoneBase负责处理
-/// 实际求解过程通过CySpringNative.UpdateNativeCloth委托给CySpringPlugin.dll
+    /// 此类负责管理官方的高层执行顺序：
+    /// Bind/Create -> SetNativeCollision -> SetNativeCloth -> ResetNativeCloth -> SetConnectedBone
+    /// GatherSpring -> UpdateSpring/UpdateSpringHasWind -> PostSpring
+    ///
+    /// 每根骨骼对应的原生缓冲区布局由CySpringRootBone/CySpringBoneBase负责处理
+    /// 实际求解过程通过CySpringNative.UpdateNativeCloth委托给CySpringPlugin.dll
     public class CySpring
     {
         private const float HORIZONTAL_WIND_RATE = 0.005f;
@@ -146,6 +146,15 @@ namespace Gallop
         public void SetSkirtController(SkirtController ctrl)
         {
             _skirtController = ctrl;
+        }
+
+        public void RefreshRootParents()
+        {
+            if (_rootBoneArray == null)
+                return;
+
+            for (int i = 0; i < _rootBoneArray.Length; i++)
+                _rootBoneArray[i]?.RefreshParent();
         }
 
         //收集所有根骨骼和碰撞体的父级变换信息，并构建 ParentWork 索引
@@ -390,6 +399,8 @@ namespace Gallop
                 var runtime = _charaCollisionArray[i];
                 if (runtime == null)
                     continue;
+
+                runtime.IsCharaCollision = true;
 
                 string key = runtime.Name;
                 if (!string.IsNullOrEmpty(key) && !_charaCollisionTableDic.ContainsKey(key))
@@ -663,7 +674,7 @@ namespace Gallop
                 if (root == null)
                     continue;
 
-                CySpringNative.UpdateNativeCloth(
+                CySpringSolver.UpdateCloth(
                     root.NativeArray,
                     root.TrueNativesCount,
                     _nativeCollisionArray,
@@ -711,7 +722,7 @@ namespace Gallop
                 if (windData != null)
                     wind = CalculateWind(root, windData);
 
-                CySpringNative.UpdateNativeCloth(
+                CySpringSolver.UpdateCloth(
                     root.NativeArray,
                     root.TrueNativesCount,
                     _nativeCollisionArray,
@@ -1047,6 +1058,15 @@ namespace Gallop
             int index = FindCollisionComponentIndex(name);
             if (index < 0 || _charaCollisionArray == null || index >= _charaCollisionArray.Length)
                 return;
+
+            CySpringCollisionRuntimeData runtime = _charaCollisionArray[index];
+            if (runtime == null)
+                return;
+
+            runtime.IsEnable = isEnable;
+
+            if (_nativeCollisionArray != null && index < _nativeCollisionArray.Length)
+                _nativeCollisionArray[index].IsEnableBool = isEnable;
         }
 
         public void SetEnableCySpringBoneWind(bool enable, string targetRoot, bool isPrefix = false)

@@ -371,6 +371,16 @@ namespace Gallop
                 _childBoneList[i]?.SaveWorldRotation();
         }
 
+        /// <summary>
+        /// Re-reads the root bone's current parent. Needed after the bone is moved to another parent
+        /// (e.g. UmaViewer merging the head skeleton into the body), since the old parent may be destroyed.
+        /// </summary>
+        public void RefreshParent()
+        {
+            if (_transform != null)
+                _parent = _transform.parent;
+        }
+
         public void CollectRootParentInfo(CySpring.RootParentInfo rootInfo)
         {
             if (rootInfo == null || NativeArray == null)
